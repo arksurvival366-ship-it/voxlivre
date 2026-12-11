@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import Slider from "@react-native-community/slider";
@@ -76,25 +75,14 @@ function Setting({
 export default function StudioScreen() {
   const app = useApp();
   const params = useLocalSearchParams<{ bookId?: string }>();
-  const [draft, setDraft] = useState<NarrationSettings>(app.data.settings);
-  const [bookId, setBookId] = useState(
-    params.bookId ?? app.data.selectedBookId ?? app.data.books[0]?.id ?? "",
-  );
+  const draft = app.data.settings;
+  const bookId =
+    params.bookId ?? app.data.selectedBookId ?? app.data.books[0]?.id ?? "";
   const voiceChoices: { id: string; name: string; language: string; description: string; tag: string }[] = app.nativeVoices.length
     ? app.nativeVoices.map((voice) => ({ ...voice, description: `${voice.id.startsWith("neural:") ? "Voix neuronale locale" : "Voix Android hors ligne"} · ${voice.language}`, tag: "Installée" }))
     : VOICES.map((voice) => ({ ...voice, language: "fr-FR" }));
-  useEffect(() => {
-    setDraft(app.data.settings);
-  }, [app.data.settings]);
-  useEffect(() => {
-    if (params.bookId) setBookId(params.bookId);
-  }, [params.bookId]);
-  useEffect(() => {
-    if (!bookId && app.data.books[0]) setBookId(app.data.books[0].id);
-  }, [app.data.books, bookId]);
   const patch = (key: keyof NarrationSettings, value: string | number) => {
-    const next = { ...draft, [key]: value } as NarrationSettings;
-    setDraft(next);
+    const next = { ...app.data.settings, [key]: value } as NarrationSettings;
     app.saveSettings(next, false);
   };
   function prepare() {
@@ -289,7 +277,7 @@ export default function StudioScreen() {
               key={book.id}
               accessibilityRole="radio"
               accessibilityState={{ checked: bookId === book.id }}
-              onPress={() => { setBookId(book.id); app.selectBook(book.id); }}
+              onPress={() => { router.setParams({ bookId: book.id }); app.selectBook(book.id); }}
               style={{
                 padding: 14,
                 borderRadius: 13,
