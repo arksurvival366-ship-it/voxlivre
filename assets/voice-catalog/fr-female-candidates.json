@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 2,
+  "catalogId": "voxlivre-fr-female-voices",
+  "targetVoiceCount": 20,
+  "status": "initial_packs_integrated_android_tests_pending",
+  "runtime": {
+    "name": "sherpa-onnx",
+    "version": "1.13.8",
+    "api": "OfflineTts",
+    "inference": "on-device",
+    "networkRequiredForSynthesis": false
+  },
+  "packs": [
+    {
+      "id": "fr-siwis-medium",
+      "model": "vits-piper-fr_FR-siwis-medium",
+      "language": "fr-FR",
+      "quality": "medium",
+      "sampleRate": 22050,
+      "speakers": [
+        {
+          "sid": 0,
+          "name": "Siwis",
+          "gender": "female"
+        }
+      ],
+      "archiveUrl": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-siwis-medium.tar.bz2",
+      "modelLicense": "MIT",
+      "datasetLicense": "CC-BY-4.0",
+      "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/fr/fr_FR/siwis/medium",
+      "status": "downloadable_in_android_build"
+    },
+    {
+      "id": "fr-upmc-medium",
+      "model": "vits-piper-fr_FR-upmc-medium",
+      "language": "fr-FR",
+      "quality": "medium",
+      "sampleRate": 22050,
+      "speakers": [
+        {
+          "sid": 0,
+          "name": "Jessica",
+          "gender": "female"
+        }
+      ],
+      "hiddenSpeakers": [
+        {
+          "sid": 1,
+          "name": "Pierre",
+          "reason": "not part of the feminine voice catalogue"
+        }
+      ],
+      "archiveUrl": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-fr_FR-upmc-medium.tar.bz2",
+      "modelLicense": "MIT",
+      "datasetLicense": "CC-BY-4.0",
+      "source": "https://huggingface.co/rhasspy/piper-voices/tree/main/fr/fr_FR/upmc/medium",
+      "status": "downloadable_in_android_build"
+    }
+  ],
+  "remainingVoices": 18,
+  "notes": [
+    "Voice profiles are not declared installed until the user downloads the model pack.",
+    "Female presentation is based on the published voice sample/catalogue; do not infer speaker identity.",
+    "Do not count pitch or speed presets as separate voices.",
+    "Android compilation and physical-device tests are still required."
+  ]
+}

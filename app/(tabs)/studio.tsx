@@ -1,0 +1,336 @@
+import { useEffect, useState } from "react";
+import { Platform, Pressable, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import Slider from "@react-native-community/slider";
+import {
+  Button,
+  C,
+  Card,
+  F,
+  Header,
+  Icon,
+  Notice,
+  Pill,
+  Screen,
+  SectionLabel,
+  Txt,
+  s,
+} from "@/components/vox/ui";
+import { useApp } from "@/state/app-context";
+import { VOICES } from "@/domain/library";
+import type { NarrationSettings } from "@/domain/models";
+
+function Setting({
+  label,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  display,
+  left,
+  right,
+  disabled = false,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (n: number) => void;
+  display: string;
+  left: string;
+  right: string;
+  disabled?: boolean;
+}) {
+  return (
+    <View style={{ marginBottom: 18 }}>
+      <View
+        style={[s.row, { justifyContent: "space-between", marginBottom: 5 }]}
+      >
+        <Txt style={s.label}>{label}</Txt>
+        <Txt style={{ color: C.mauve, fontFamily: F.semi, fontSize: 12 }}>
+          {display}
+        </Txt>
+      </View>
+      <Slider
+        accessibilityLabel={label}
+        style={{ height: 34, width: "100%" }}
+        minimumValue={min}
+        maximumValue={max}
+        step={step}
+        value={value}
+        onValueChange={onChange}
+        disabled={disabled}
+        minimumTrackTintColor={C.purple}
+        maximumTrackTintColor={C.border}
+        thumbTintColor={C.mauve}
+      />
+      <View style={[s.row, { justifyContent: "space-between" }]}>
+        <Txt style={{ fontSize: 10, color: C.dim }}>{left}</Txt>
+        <Txt style={{ fontSize: 10, color: C.dim }}>{right}</Txt>
+      </View>
+    </View>
+  );
+}
+export default function StudioScreen() {
+  const app = useApp();
+  const params = useLocalSearchParams<{ bookId?: string }>();
+  const [draft, setDraft] = useState<NarrationSettings>(app.data.settings);
+  const [bookId, setBookId] = useState(
+    params.bookId ?? app.data.selectedBookId ?? app.data.books[0]?.id ?? "",
+  );
+  const voiceChoices: { id: string; name: string; language: string; description: string; tag: string }[] = app.nativeVoices.length
+    ? app.nativeVoices.map((voice) => ({ ...voice, description: `${voice.id.startsWith("neural:") ? "Voix neuronale locale" : "Voix Android hors ligne"} · ${voice.language}`, tag: "Installée" }))
+    : VOICES.map((voice) => ({ ...voice, language: "fr-FR" }));
+  useEffect(() => {
+    setDraft(app.data.settings);
+  }, [app.data.settings]);
+  useEffect(() => {
+    if (params.bookId) setBookId(params.bookId);
+  }, [params.bookId]);
+  useEffect(() => {
+    if (!bookId && app.data.books[0]) setBookId(app.data.books[0].id);
+  }, [app.data.books, bookId]);
+  const patch = (key: keyof NarrationSettings, value: string | number) => {
+    const next = { ...draft, [key]: value } as NarrationSettings;
+    setDraft(next);
+    app.saveSettings(next, false);
+  };
+  function prepare() {
+    const book = app.data.books.find((b) => b.id === bookId);
+    if (!book) {
+      app.notify(
+        "Un livre d’abord",
+        "Importez un EPUB ou un PDF dans la bibliothèque pour préparer une conversion.",
+      );
+      return;
+    }
+    app.prepare(book, draft);
+    router.push("/conversions");
+  }
+  return (
+    <Screen>
+      <Header
+        title="Studio"
+        subtitle="Donnez le ton à vos histoires."
+        action={
+          <View style={s.iconButton}>
+            <Icon name="mic-outline" color={C.purple} />
+          </View>
+        }
+      />
+      <Txt
+        style={{
+          fontFamily: F.bold,
+          fontSize: 26,
+          lineHeight: 35,
+          letterSpacing: -0.7,
+        }}
+      >
+        Chaque histoire{"\n"}mérite{" "}
+        <Txt style={{ fontFamily: F.bold, fontSize: 26, color: C.mauve }}>
+          sa voix.
+        </Txt>
+      </Txt>
+      <SectionLabel right={<Pill label="PRÉRÉGLAGES" color={C.mauve} />}>
+        Voix de narration
+      </SectionLabel>
+      <View style={{ gap: 10 }}>
+        {voiceChoices.map((voice, i) => (
+          <Pressable
+            accessibilityRole="radio"
+            accessibilityLabel={voice.name + (app.nativeVoices.length ? ", voix locale installée" : ", profil futur indisponible")}
+            accessibilityState={{ checked: draft.voiceId === voice.id }}
+            onPress={() => patch("voiceId", voice.id)}
+            key={voice.id}
+            style={{
+              padding: 14,
+              borderRadius: 17,
+              borderWidth: 1,
+              borderColor: draft.voiceId === voice.id ? "#A77AED" : C.border,
+              backgroundColor: draft.voiceId === voice.id ? "#271D38" : C.panel,
+            }}
+          >
+            <View style={s.row}>
+              <View
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 14,
+                  backgroundColor: ["#493252", "#31344C", "#433044"][i % 3],
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Icon
+                  name="radio-outline"
+                  color={["#D7B2E6", "#B9B8E1", "#DEB4CD"][i % 3]}
+                  size={24}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <View style={[s.row, { gap: 8 }]}>
+                  <Txt style={{ fontFamily: F.semi, fontSize: 14 }}>
+                    {voice.name}
+                  </Txt>
+                  <Txt style={{ fontSize: 9, color: C.dim }}>{app.nativeVoices.length ? voice.language : "FR"}</Txt>
+                </View>
+                <Txt style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>
+                  {voice.description}
+                </Txt>
+              </View>
+              <View
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 10,
+                  borderWidth: 1.5,
+                  borderColor: draft.voiceId === voice.id ? C.purple : C.dim,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                {draft.voiceId === voice.id && (
+                  <View
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 5,
+                      backgroundColor: C.purple,
+                    }}
+                  />
+                )}
+              </View>
+            </View>
+          </Pressable>
+        ))}
+      </View>
+      <SectionLabel right={<Pill label="PACKS TÉLÉCHARGEABLES" color={C.mauve} />}>
+        Voix neuronales françaises
+      </SectionLabel>
+      {app.voicePacks.length ? (
+        <View style={{ gap: 10 }}>
+          {app.voicePacks.map((pack) => (
+            <Card key={pack.id} style={{ padding: 14 }}>
+              <View style={[s.row, { alignItems: "flex-start", marginBottom: 10 }]}>
+                <View style={{ flex: 1 }}>
+                  <Txt style={{ fontFamily: F.semi, fontSize: 14 }}>{pack.name}</Txt>
+                  <Txt style={{ color: C.muted, fontSize: 11, lineHeight: 17, marginTop: 4 }}>{pack.description}</Txt>
+                  <Txt style={{ color: C.dim, fontSize: 10, marginTop: 4 }}>{pack.voices.length} profil(s) féminin(s) dans ce pack</Txt>
+                </View>
+                <Pill label={pack.installed ? "Installé" : "À télécharger"} color={pack.installed ? C.green : C.amber} />
+              </View>
+              <Button
+                label={pack.installed ? "Supprimer le pack" : "Télécharger la voix"}
+                secondary={pack.installed}
+                icon={pack.installed ? "trash-outline" : "cloud-download-outline"}
+                busy={app.voicePackBusy === pack.id}
+                disabled={!!app.voicePackBusy || Platform.OS !== "android" || app.data.tasks.some((task) => task.status === "running")}
+                onPress={() => pack.installed ? void app.deleteVoicePack(pack.id) : void app.downloadVoicePack(pack.id)}
+              />
+            </Card>
+          ))}
+        </View>
+      ) : (
+        <Notice text={Platform.OS === "android" ? "Les packs neuronaux seront disponibles dans une build Android personnalisée, après installation du moteur sherpa-onnx." : "Les packs neuronaux sont téléchargeables uniquement depuis l'application Android installée."} />
+      )}
+      <Notice text={app.nativeVoices.length ? `${app.nativeVoices.length} voix française(s) locale(s) installée(s). Les voix neuronales gardent leur timbre propre et fonctionnent sans réseau après téléchargement.` : Platform.OS === "android" ? "Aucune voix française locale installée. Téléchargez un pack neuronal ou installez les données vocales françaises Android." : "La prévisualisation web ne peut pas télécharger ni utiliser les modèles vocaux Android."} />
+      <SectionLabel>Réglages de narration</SectionLabel>
+      <Card style={{ paddingBottom: 0 }}>
+        <Setting
+          label="Vitesse de narration"
+          value={draft.rate}
+          min={0.5}
+          max={2}
+          step={0.05}
+          onChange={(v) => patch("rate", v)}
+          display={draft.rate.toFixed(2).replace(".", ",") + "×"}
+          left="Posée"
+          right="Rapide"
+        />
+        <Setting
+          label="Hauteur de voix"
+          value={draft.pitch}
+          min={0.5}
+          max={1.5}
+          step={0.05}
+          onChange={(v) => patch("pitch", v)}
+          display={draft.pitch.toFixed(2).replace(".", ",")}
+          left="Grave"
+          right="Aiguë"
+          disabled={draft.voiceId.startsWith("neural:")}
+        />
+        <Setting
+          label="Pause entre les phrases"
+          value={draft.pauseMs}
+          min={0}
+          max={2000}
+          step={100}
+          onChange={(v) => patch("pauseMs", v)}
+          display={(draft.pauseMs / 1000).toFixed(1).replace(".", ",") + " s"}
+          left="Fluide"
+          right="Aérée"
+        />
+      </Card>
+      <View style={{ marginTop: 16 }}>
+        <Button
+          label="Enregistrer les réglages"
+          icon="checkmark-outline"
+          disabled={!app.ready || app.loadFailed}
+          onPress={() => app.saveSettings(draft)}
+        />
+      </View>
+      <SectionLabel>Le livre à raconter</SectionLabel>
+      {app.data.books.length ? (
+        <View style={{ gap: 8 }}>
+          {app.data.books.map((book) => (
+            <Pressable
+              key={book.id}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: bookId === book.id }}
+              onPress={() => { setBookId(book.id); app.selectBook(book.id); }}
+              style={{
+                padding: 14,
+                borderRadius: 13,
+                borderWidth: 1,
+                borderColor: bookId === book.id ? C.purple : C.border,
+                backgroundColor: C.panel,
+              }}
+            >
+              <View style={s.row}>
+                <Icon name="book-outline" color={C.mauve} size={19} />
+                <Txt style={{ flex: 1, fontSize: 12 }}>{book.title}</Txt>
+                {bookId === book.id && (
+                  <Icon name="checkmark" size={18} color={C.purple} />
+                )}
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      ) : (
+        <Pressable accessibilityRole="button" onPress={() => router.push("/")}>
+          <Card>
+            <View style={s.row}>
+              <Icon name="add-circle-outline" color={C.purple} />
+              <Txt style={{ fontSize: 12, color: C.muted }}>
+                Importez un livre dans la bibliothèque
+              </Txt>
+              <Icon name="chevron-forward" size={16} />
+            </View>
+          </Card>
+        </Pressable>
+      )}
+      <View style={{ marginTop: 16 }}>
+        <Button
+          label="Préparer une conversion"
+          secondary
+          icon="layers-outline"
+          disabled={!app.ready || app.loadFailed}
+          onPress={prepare}
+        />
+      </View>
+      <Notice text={draft.voiceId.startsWith("neural:") ? "Cette voix neuronale conserve son timbre d'origine : le réglage de hauteur est désactivé. La vitesse reste ajustable." : "Le texte EPUB/PDF est extrait localement. La génération audio nécessite une voix française hors connexion disponible dans la build Android."} />
+    </Screen>
+  );
+}

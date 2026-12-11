@@ -1,0 +1,19 @@
+{
+  "result": "passed",
+  "surface": "Expo Web, viewport smartphone",
+  "flows": [
+    "Import PDF/EPUB",
+    "Changement livre Studio",
+    "Tâche bloquée 0 %",
+    "Annulation",
+    "Réglages sauvegardés",
+    "Import WAV",
+    "Lecture/pause",
+    "Recherche temporelle",
+    "Export téléchargement",
+    "ZIP désactivé",
+    "Rechargement web honnête"
+  ],
+  "page_errors": [],
+  "native_device_tested": false
+}
