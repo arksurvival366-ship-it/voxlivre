@@ -82,9 +82,11 @@ jobs:
 
       - name: Compile Android debug APK
         working-directory: android
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: 2
         run: |
           chmod +x ./gradlew
-          ./gradlew :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleDebug --no-daemon --max-workers=2
 
       - name: Upload debug APK for device testing
         uses: actions/upload-artifact@v4
