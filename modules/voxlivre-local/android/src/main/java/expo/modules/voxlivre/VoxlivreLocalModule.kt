@@ -72,7 +72,7 @@ class VoxlivreLocalModule : Module() {
     }
 
     AsyncFunction("deleteQwenVoice") { voiceId: String, promise: Promise ->
-      executor.execute {
+      qwenExecutor.execute {
         try { promise.resolve(Qwen3Tts.deleteVoice(context(), voiceId)) }
         catch (error: Throwable) { promise.reject((error as? LocalFailure)?.errorCode ?: "E_QWEN_DELETE", error.message ?: "Suppression de la voix impossible.", error) }
       }
