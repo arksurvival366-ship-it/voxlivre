@@ -163,6 +163,14 @@ class ConversionForegroundService : Service() {
     manager.createNotificationChannel(channel)
   }
 
+  override fun onTimeout(startId: Int, fgsType: Int) {
+    // Android 15 requires a mediaProcessing service to stop promptly on timeout.
+    releaseWakeLock()
+    activeTasks.clear()
+    stopForeground(STOP_FOREGROUND_REMOVE)
+    stopSelf(startId)
+  }
+
   override fun onDestroy() {
     releaseWakeLock()
     activeTasks.clear()
