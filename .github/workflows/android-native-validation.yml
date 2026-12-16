@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: voxlivre-android-native-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     name: TypeScript, tests and Android arm64 build
