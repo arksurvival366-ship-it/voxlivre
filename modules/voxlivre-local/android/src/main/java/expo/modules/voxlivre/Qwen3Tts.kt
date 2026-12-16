@@ -5,9 +5,11 @@ import expo.modules.voxlivre.engine.QwenEngine
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /** Local Qwen3-TTS 0.6B Base model and reusable speaker-embedding profiles. */
 internal object Qwen3Tts {
@@ -166,6 +168,7 @@ internal object Qwen3Tts {
       throw LocalFailure("E_QWEN_REFERENCE_DURATION", "L'échantillon doit durer entre 3 et 30 secondes. Découpez votre MP3 avant de l'importer.")
     }
     operation.progress("reading", 65, "Préparation du profil vocal…")
+    val referencePcm = normalizeReference(context, decoded.file, decoded.info.sampleRate, decoded.info.channels, decoded.info.dataBytes, operation)
     val native = ensureLoaded(context)
     operation.check()
     val id = "voice-${UUID.randomUUID()}"
@@ -173,7 +176,7 @@ internal object Qwen3Tts {
     if (!directory.mkdirs()) throw LocalFailure("E_QWEN_STORAGE", "Impossible de créer le profil vocal.")
     try {
       val reference = File(directory, "reference.wav")
-      decoded.file.copyTo(reference, overwrite = true)
+      referencePcm.copyTo(reference, overwrite = true)
       val embedding = File(directory, "speaker.json")
       operation.progress("synthesizing", 75, "Analyse locale de la voix…")
       if (!native.extractSpeakerEmbedding(reference.absolutePath, embedding.absolutePath)) {
@@ -206,6 +209,60 @@ internal object Qwen3Tts {
       throw LocalFailure("E_QWEN_DELETE", "Impossible de supprimer cette voix.")
     }
     return mapOf("id" to "qwen:$id", "deleted" to true)
+  }
+
+  private fun normalizeReference(
+    context: Context,
+    source: File,
+    sampleRate: Int,
+    channels: Int,
+    dataBytes: Long,
+    operation: LocalOperation
+  ): File {
+    val frameCountLong = dataBytes / (channels * 2L)
+    if (frameCountLong !in 1..1_440_000L) {
+      throw LocalFailure("E_QWEN_REFERENCE_SIZE", "L'échantillon audio est trop volumineux pour créer un profil.")
+    }
+    val frameCount = frameCountLong.toInt()
+    val mono = FloatArray(frameCount)
+    RandomAccessFile(source, "r").use { input ->
+      input.seek(WavTools.HEADER_BYTES)
+      for (frame in 0 until frameCount) {
+        if (frame % 8192 == 0) operation.check()
+        var sum = 0f
+        repeat(channels) {
+          val raw = input.readUnsignedByte() or (input.readUnsignedByte() shl 8)
+          val signed = if (raw >= 32768) raw - 65536 else raw
+          sum += signed / 32768f
+        }
+        mono[frame] = sum / channels
+      }
+    }
+    val targetRate = 24_000
+    val targetFrames = (frameCount.toDouble() * targetRate / sampleRate).roundToInt().coerceAtLeast(1)
+    val normalized = LocalFiles.newFile(context, operation, ".qwen-reference.wav")
+    val dataSize = targetFrames.toLong() * 2L
+    if (dataSize > WavTools.MAX_PCM_BYTES) throw LocalFailure("E_QWEN_REFERENCE_SIZE", "L'échantillon converti dépasse la limite WAV.")
+    RandomAccessFile(normalized, "rw").use { output ->
+      output.setLength(0)
+      output.write(ByteArray(WavTools.HEADER_BYTES.toInt()))
+      for (index in 0 until targetFrames) {
+        if (index % 8192 == 0) operation.check()
+        val sourcePosition = index.toDouble() * sampleRate / targetRate
+        val left = sourcePosition.toInt().coerceIn(0, frameCount - 1)
+        val right = (left + 1).coerceAtMost(frameCount - 1)
+        val fraction = (sourcePosition - left).toFloat().coerceIn(0f, 1f)
+        val sample = mono[left] + (mono[right] - mono[left]) * fraction
+        val value = (sample.coerceIn(-1f, 1f) * 32767f).toInt()
+        output.write(value and 0xff)
+        output.write((value shr 8) and 0xff)
+      }
+      WavTools.writeHeader(output, targetRate, 1, dataSize)
+      output.setLength(WavTools.HEADER_BYTES + dataSize)
+      output.fd.sync()
+    }
+    WavTools.inspect(normalized)
+    return normalized
   }
 
   fun synthesize(
