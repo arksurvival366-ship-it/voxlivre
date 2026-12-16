@@ -79,6 +79,7 @@ function useAppController() {
     } finally {
       setVoicePackBusy(null);
       setQwenModelProgress(null);
+      void refreshQwenModel().catch(() => {});
     }
   }
   async function importCustomVoice() {
