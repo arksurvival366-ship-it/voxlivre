@@ -83,9 +83,9 @@ export default function StudioScreen() {
   const voiceChoices: { id: string; name: string; language: string; description: string; tag: string }[] = installedNarrators.length
     ? installedNarrators.map((voice) => ({ ...voice, description: `${voice.id.startsWith("neural:") ? "Voix neuronale locale" : "Voix Android hors ligne"} · ${voice.language}`, tag: "Installée" }))
     : VOICES.map((voice) => ({ ...voice, language: "fr-FR" }));
-  const qwenModelPercent = app.qwenModelStatus.totalBytes > 0
+  const qwenModelPercent = app.qwenModelProgress ?? (app.qwenModelStatus.totalBytes > 0
     ? Math.round(app.qwenModelStatus.downloadedBytes / app.qwenModelStatus.totalBytes * 100)
-    : 0;
+    : 0);
   const patch = (key: keyof NarrationSettings, value: string | number) => {
     const next = { ...app.data.settings, [key]: value } as NarrationSettings;
     app.saveSettings(next, false);
@@ -240,7 +240,7 @@ export default function StudioScreen() {
               Clonage vocal multilingue, dont le français. Téléchargement initial d'environ 884 Mo ; génération et profils ensuite conservés sur le téléphone.
             </Txt>
             <Txt style={{ color: C.dim, fontSize: 10, marginTop: 5 }}>
-              {app.qwenModelStatus.installed ? "Modèle installé · utilisable hors connexion" : qwenModelPercent > 0 ? `Téléchargement partiel · ${qwenModelPercent}%` : "Modèle non installé"}
+              {app.qwenModelStatus.installed ? "Modèle installé · utilisable hors connexion" : app.voicePackBusy === "qwen-model" ? `Téléchargement en cours · ${qwenModelPercent}%` : qwenModelPercent > 0 ? `Téléchargement partiel · ${qwenModelPercent}%` : "Modèle non installé"}
             </Txt>
           </View>
           <Pill label={app.qwenModelStatus.installed ? "Prêt" : "À installer"} color={app.qwenModelStatus.installed ? C.green : C.amber} />
