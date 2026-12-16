@@ -33,6 +33,7 @@ function useAppController() {
   const [voicePacks, setVoicePacks] = useState<NeuralVoicePack[]>([]);
   const [voicePackBusy, setVoicePackBusy] = useState<string | null>(null);
   const [qwenModelStatus, setQwenModelStatus] = useState({ installed: false, downloadedBytes: 0, totalBytes: 883879808, modelName: "Qwen3-TTS 0.6B Base Q4_K_M" });
+  const [qwenModelProgress, setQwenModelProgress] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{
     title: string;
     message: string;
@@ -67,14 +68,17 @@ function useAppController() {
     setVoicePackBusy("qwen-model");
     try {
       const operationId = `qwen-model-${Date.now().toString(36)}`;
-      const status = await androidTtsEngine.downloadQwenModel(operationId);
+      setQwenModelProgress(0);
+      const status = await androidTtsEngine.downloadQwenModel(operationId, (percent) => setQwenModelProgress(percent));
       setQwenModelStatus(status);
+      setQwenModelProgress(100);
       await refreshVoices();
       notify("Modèle vocal installé", "Qwen3-TTS est installé. Tu peux maintenant créer des voix personnelles et les utiliser hors connexion.");
     } catch (error) {
       notify("Téléchargement impossible", error instanceof Error ? error.message : "Le modèle Qwen3-TTS n'a pas pu être téléchargé.");
     } finally {
       setVoicePackBusy(null);
+      setQwenModelProgress(null);
     }
   }
   async function importCustomVoice() {
@@ -102,9 +106,9 @@ function useAppController() {
     setVoicePackBusy(voiceId);
     try {
       await androidTtsEngine.deleteQwenVoice(voiceId);
-      await refreshVoices();
+      const refreshed = await refreshVoices();
       if (data.settings.voiceId === voiceId) {
-        const remaining = nativeVoices.find((voice) => voice.id !== voiceId);
+        const remaining = refreshed.capabilities.voices.find((voice) => voice.id !== voiceId);
         saveSettings({ ...data.settings, voiceId: remaining?.id ?? "celeste" }, false);
       }
       notify("Voix supprimée", "Le profil vocal et ses fichiers ont été supprimés du stockage local.");
@@ -387,6 +391,7 @@ function useAppController() {
     voicePacks,
     voicePackBusy,
     qwenModelStatus,
+    qwenModelProgress,
     refreshVoices,
     refreshQwenModel,
     downloadQwenModel,
