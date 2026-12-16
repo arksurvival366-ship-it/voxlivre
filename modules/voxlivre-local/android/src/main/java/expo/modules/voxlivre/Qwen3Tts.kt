@@ -307,8 +307,8 @@ internal object Qwen3Tts {
     java.io.RandomAccessFile(output, "rw").use { file ->
       file.setLength(0)
       file.write(ByteArray(WavTools.HEADER_BYTES.toInt()))
-      result.audio.forEach { sample ->
-        operation.check()
+      result.audio.forEachIndexed { index, sample ->
+        if (index % 8192 == 0) operation.check()
         val value = (sample.coerceIn(-1f, 1f) * 32767f).toInt()
         file.write(value and 0xff)
         file.write((value shr 8) and 0xff)
