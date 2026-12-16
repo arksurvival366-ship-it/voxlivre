@@ -217,13 +217,14 @@ function useAppController() {
     const controller = new AbortController();
     operations.current.set(id, controller);
     setData((d) => ({ ...d, selectedBookId: book.id, tasks: [task, ...d.tasks], processing: { ...d.processing, [book.id]: { status: "extracting", progress: 0, method: book.format === "epub" ? "epub" : "pdf-text", chapterCount: 0, message: "Analyse locale du livre…", updatedAt: new Date().toISOString() } } }));
+    try { androidTtsEngine.startConversionForeground(id, book.title); } catch { /* Foreground notification is Android-only; keep the normal conversion path usable. */ }
     try {
-      const extraction = await extractBook(book, { operationId: id, signal: controller.signal, onProgress: (progress, message) => setData((d) => ({ ...d, processing: { ...d.processing, [book.id]: { status: "extracting", progress, method: book.format === "epub" ? "epub" : "pdf-text", chapterCount: 0, message, updatedAt: new Date().toISOString() } } })) });
+      const extraction = await extractBook(book, { operationId: id, signal: controller.signal, onProgress: (progress, message) => { try { androidTtsEngine.updateConversionForeground(id, book.title, Math.round(progress * 0.25), message); } catch {} setData((d) => ({ ...d, processing: { ...d.processing, [book.id]: { status: "extracting", progress, method: book.format === "epub" ? "epub" : "pdf-text", chapterCount: 0, message, updatedAt: new Date().toISOString() } } })); } });
       setData((d) => ({ ...d, chapters: [...d.chapters.filter((chapter) => chapter.bookId !== book.id), ...extraction.chapters], processing: { ...d.processing, [book.id]: extraction.processing } }));
       const readyTask: ConversionTask = { ...task, status: "queued", message: `Texte extrait · ${extraction.chapters.length} chapitre(s). Vérification du moteur vocal local…` };
       setData((d) => ({ ...d, tasks: d.tasks.map((item) => item.id === id ? readyTask : item) }));
       const result = await runConversion({ book, chapters: extraction.chapters, task: readyTask, settings: validateSettings(settings), existingAudio: data.audio, signal: controller.signal,
-        onTask: async (next) => setData((d) => ({ ...d, tasks: d.tasks.map((item) => item.id === id ? next : item) })),
+        onTask: async (next) => { try { androidTtsEngine.updateConversionForeground(id, book.title, Math.round(25 + next.progress * 0.75), next.message); } catch {} setData((d) => ({ ...d, tasks: d.tasks.map((item) => item.id === id ? next : item) })); },
         onAudio: async (audio) => setData((d) => ({ ...d, audio: [audio, ...d.audio.filter((item) => item.id !== audio.id)], selectedAudioId: audio.id })),
       });
       if (extraction.warnings.length) notify("Analyse terminée avec des limites", extraction.warnings.join("\n"));
@@ -232,7 +233,7 @@ function useAppController() {
       const message = error instanceof Error ? error.message : "L’analyse du livre a échoué.";
       setData((d) => ({ ...d, processing: { ...d.processing, [book.id]: { status: "failed", progress: 0, method: book.format === "epub" ? "epub" : "pdf-text", chapterCount: 0, message, updatedAt: new Date().toISOString() } }, tasks: d.tasks.map((item) => item.id === id ? { ...item, status: controller.signal.aborted ? "cancelled" : "failed", message } : item) }));
       notify("Analyse impossible", message);
-    } finally { operations.current.delete(id); }
+    } finally { try { androidTtsEngine.stopConversionForeground(id); } catch {} operations.current.delete(id); }
   }
   function cancelTask(id: string) {
     operations.current.get(id)?.abort();
