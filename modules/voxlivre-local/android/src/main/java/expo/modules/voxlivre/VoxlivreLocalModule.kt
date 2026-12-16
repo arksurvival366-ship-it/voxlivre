@@ -1,6 +1,7 @@
 package expo.modules.voxlivre
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +20,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -27,6 +29,7 @@ class VoxlivreLocalModule : Module() {
   // Android TextToSpeech is stateful; serialize voice/rate/pitch changes and utterances.
   private val ttsExecutor = Executors.newSingleThreadExecutor()
   private val neuralExecutor = Executors.newSingleThreadExecutor()
+  private val qwenExecutor = Executors.newSingleThreadExecutor()
   private val neuralTts = ConcurrentHashMap<String, OfflineTts>()
   private val main = Handler(Looper.getMainLooper())
   private val destroyed = AtomicBoolean(false)
@@ -41,6 +44,84 @@ class VoxlivreLocalModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VoxlivreLocal")
     Events("onNativeProgress")
+
+    AsyncFunction("getQwenModelStatus") { promise: Promise ->
+      executor.execute {
+        try { promise.resolve(Qwen3Tts.modelStatus(context())) }
+        catch (error: Throwable) { promise.reject("E_QWEN_STATUS", error.message ?: "État du modèle Qwen indisponible.", error) }
+      }
+    }
+
+    AsyncFunction("listQwenVoices") { promise: Promise ->
+      executor.execute {
+        try { promise.resolve(Qwen3Tts.listVoices(context())) }
+        catch (error: Throwable) { promise.reject("E_QWEN_VOICE_LIST", error.message ?: "Voix personnelles indisponibles.", error) }
+      }
+    }
+
+    AsyncFunction("downloadQwenModel") { operationId: String, promise: Promise ->
+      executeOperation(operationId, promise, worker = qwenExecutor) { operation ->
+        Qwen3Tts.downloadModel(context(), operation)
+      }
+    }
+
+    AsyncFunction("createQwenVoice") { sourceUri: String, name: String, operationId: String, promise: Promise ->
+      executeOperation(operationId, promise, worker = qwenExecutor) { operation ->
+        Qwen3Tts.createVoice(context(), sourceUri, name, operation)
+      }
+    }
+
+    AsyncFunction("deleteQwenVoice") { voiceId: String, promise: Promise ->
+      qwenExecutor.execute {
+        try { promise.resolve(Qwen3Tts.deleteVoice(context(), voiceId)) }
+        catch (error: Throwable) { promise.reject((error as? LocalFailure)?.errorCode ?: "E_QWEN_DELETE", error.message ?: "Suppression de la voix impossible.", error) }
+      }
+    }
+
+    AsyncFunction("synthesizeQwen") { request: Map<String, Any>, promise: Promise ->
+      val id = request["operationId"] as? String ?: UUID.randomUUID().toString()
+      val text = request["text"] as? String ?: ""
+      val voiceId = request["voiceId"] as? String ?: ""
+      executeOperation(id, promise, retainOutput = true, worker = qwenExecutor) { operation ->
+        val output = LocalFiles.newFile(context(), operation, ".wav")
+        Qwen3Tts.synthesize(context(), text, voiceId, operation, output)
+      }
+    }
+
+    Function("startConversionForeground") { taskId: String, title: String ->
+      val app = context()
+      val intent = Intent(app, ConversionForegroundService::class.java).apply {
+        action = ConversionForegroundService.ACTION_START
+        putExtra(ConversionForegroundService.EXTRA_TASK_ID, taskId)
+        putExtra(ConversionForegroundService.EXTRA_TITLE, title)
+      }
+      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) app.startForegroundService(intent)
+      else app.startService(intent)
+    }
+
+    Function("updateConversionForeground") { taskId: String, title: String, percent: Int, message: String ->
+      val app = context()
+      val intent = Intent(app, ConversionForegroundService::class.java).apply {
+        action = ConversionForegroundService.ACTION_UPDATE
+        putExtra(ConversionForegroundService.EXTRA_TASK_ID, taskId)
+        putExtra(ConversionForegroundService.EXTRA_TITLE, title)
+        putExtra(ConversionForegroundService.EXTRA_PERCENT, percent)
+        putExtra(ConversionForegroundService.EXTRA_MESSAGE, message)
+      }
+      app.startService(intent)
+    }
+
+    Function("finishConversionForeground") { taskId: String, title: String, completed: Boolean, message: String ->
+      val app = context()
+      val intent = Intent(app, ConversionForegroundService::class.java).apply {
+        action = ConversionForegroundService.ACTION_STOP
+        putExtra(ConversionForegroundService.EXTRA_TASK_ID, taskId)
+        putExtra(ConversionForegroundService.EXTRA_TITLE, title)
+        putExtra(ConversionForegroundService.EXTRA_COMPLETED, completed)
+        putExtra(ConversionForegroundService.EXTRA_MESSAGE, message)
+      }
+      app.startService(intent)
+    }
 
     AsyncFunction("listOfflineVoices") { promise: Promise ->
       ttsExecutor.execute {
@@ -240,6 +321,8 @@ class VoxlivreLocalModule : Module() {
       neuralTts.clear()
       ttsExecutor.shutdownNow()
       neuralExecutor.shutdownNow()
+      qwenExecutor.shutdownNow()
+      Qwen3Tts.close()
       executor.shutdownNow()
     }
   }
@@ -248,6 +331,7 @@ class VoxlivreLocalModule : Module() {
     id: String,
     promise: Promise,
     retainOutput: Boolean = false,
+    worker: ExecutorService = executor,
     block: (LocalOperation) -> Map<String, Any>
   ) {
     if (id.isBlank()) {
@@ -255,7 +339,7 @@ class VoxlivreLocalModule : Module() {
       return
     }
     val operation = newOperation(id, promise)
-    executor.execute {
+    worker.execute {
       try {
         val result = block(operation)
         operation.check()

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import * as Notifications from "expo-notifications";
 import { Modal, ActivityIndicator, Platform, View } from "react-native";
 import {
   useAudioPlayer,
@@ -15,7 +16,7 @@ import { INITIAL_DATA } from "../domain/models";
 import { validateSettings } from "../domain/library";
 import type { ConversionTask } from "../domain/models";
 import { repository } from "../services/repository";
-import { pickAudio, pickBook, exportAudio } from "../services/files";
+import { pickAudio, pickBook, pickVoiceSample, exportAudio } from "../services/files";
 import { extractBook } from "../services/book-extraction";
 import { runConversion } from "../services/conversion";
 import { createAudioExports, createZip } from "../services/audio-exports";
@@ -31,6 +32,8 @@ function useAppController() {
   const [nativeVoices, setNativeVoices] = useState<{ id: string; name: string; language: string }[]>([]);
   const [voicePacks, setVoicePacks] = useState<NeuralVoicePack[]>([]);
   const [voicePackBusy, setVoicePackBusy] = useState<string | null>(null);
+  const [qwenModelStatus, setQwenModelStatus] = useState({ installed: false, downloadedBytes: 0, totalBytes: 883879808, modelName: "Qwen3-TTS 0.6B Base Q4_K_M" });
+  const [qwenModelProgress, setQwenModelProgress] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<{
     title: string;
     message: string;
@@ -54,6 +57,67 @@ function useAppController() {
     const packs = await androidTtsEngine.listVoicePacks();
     setVoicePacks(packs);
     return packs;
+  }
+  async function refreshQwenModel() {
+    const status = await androidTtsEngine.getQwenModelStatus();
+    setQwenModelStatus(status);
+    return status;
+  }
+  async function downloadQwenModel() {
+    if (voicePackBusy) return;
+    setVoicePackBusy("qwen-model");
+    try {
+      const operationId = `qwen-model-${Date.now().toString(36)}`;
+      setQwenModelProgress(0);
+      const status = await androidTtsEngine.downloadQwenModel(operationId, (percent) => setQwenModelProgress(percent));
+      setQwenModelStatus(status);
+      setQwenModelProgress(100);
+      await refreshVoices();
+      notify("Modèle vocal installé", "Qwen3-TTS est installé. Tu peux maintenant créer des voix personnelles et les utiliser hors connexion.");
+    } catch (error) {
+      notify("Téléchargement impossible", error instanceof Error ? error.message : "Le modèle Qwen3-TTS n'a pas pu être téléchargé.");
+    } finally {
+      setVoicePackBusy(null);
+      setQwenModelProgress(null);
+      void refreshQwenModel().catch(() => {});
+    }
+  }
+  async function importCustomVoice() {
+    if (voicePackBusy) return;
+    if (!qwenModelStatus.installed) {
+      notify("Modèle nécessaire", "Télécharge d'abord le modèle Qwen3-TTS pour créer une voix personnelle.");
+      return;
+    }
+    try {
+      const sample = await pickVoiceSample();
+      if (!sample) return;
+      setVoicePackBusy("qwen-create");
+      const operationId = `qwen-voice-${Date.now().toString(36)}`;
+      await androidTtsEngine.createQwenVoice(sample.uri, sample.title, operationId);
+      await refreshVoices();
+      notify("Voix personnelle créée", `« ${sample.title} » est prête. L'échantillon et son profil sont conservés localement.`);
+    } catch (error) {
+      notify("Import de voix impossible", error instanceof Error ? error.message : "Le MP3 n'a pas pu être transformé en profil vocal.");
+    } finally {
+      setVoicePackBusy(null);
+    }
+  }
+  async function deleteCustomVoice(voiceId: string) {
+    if (voicePackBusy) return;
+    setVoicePackBusy(voiceId);
+    try {
+      await androidTtsEngine.deleteQwenVoice(voiceId);
+      const refreshed = await refreshVoices();
+      if (data.settings.voiceId === voiceId) {
+        const remaining = refreshed.capabilities.voices.find((voice) => voice.id !== voiceId);
+        saveSettings({ ...data.settings, voiceId: remaining?.id ?? "celeste" }, false);
+      }
+      notify("Voix supprimée", "Le profil vocal et ses fichiers ont été supprimés du stockage local.");
+    } catch (error) {
+      notify("Suppression impossible", error instanceof Error ? error.message : "Le profil vocal n'a pas pu être supprimé.");
+    } finally {
+      setVoicePackBusy(null);
+    }
   }
   async function downloadVoicePack(packId: string) {
     if (voicePackBusy) return;
@@ -103,6 +167,7 @@ function useAppController() {
     if (!ready) return;
     void refreshVoices().catch(() => setNativeVoices([]));
     void refreshVoicePacks().catch(() => setVoicePacks([]));
+    void refreshQwenModel().catch(() => setQwenModelStatus((status) => ({ ...status, installed: false })));
   }, [ready]);
   useEffect(() => {
     if (!ready || loadFailed) return;
@@ -212,27 +277,46 @@ function useAppController() {
   }
   async function prepare(book: Book, settings: NarrationSettings = data.settings) {
     if (loadFailed || !ready) return;
+    if (Platform.OS === "android") {
+      try {
+        let permission = await Notifications.getPermissionsAsync();
+        if (!permission.granted && permission.canAskAgain) {
+          permission = await Notifications.requestPermissionsAsync();
+        }
+        if (!permission.granted) {
+          notify("Notifications désactivées", "La conversion peut continuer, mais Android n’affichera pas les notifications de progression. Autorisez les notifications de VOXLIVRE dans les réglages du téléphone.");
+        }
+      } catch {
+        notify("Notifications indisponibles", "La conversion reste possible, mais vérifiez l’autorisation des notifications Android.");
+      }
+    }
     const id = `conversion-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
     const task: ConversionTask = { id, bookId: book.id, bookTitle: book.title, status: "running", progress: 0, createdAt: new Date().toISOString(), message: "Extraction locale du texte en cours.", settings: validateSettings(settings), audioIds: [], completedChapterIds: [] };
     const controller = new AbortController();
     operations.current.set(id, controller);
     setData((d) => ({ ...d, selectedBookId: book.id, tasks: [task, ...d.tasks], processing: { ...d.processing, [book.id]: { status: "extracting", progress: 0, method: book.format === "epub" ? "epub" : "pdf-text", chapterCount: 0, message: "Analyse locale du livre…", updatedAt: new Date().toISOString() } } }));
+    let conversionCompleted = false;
+    let conversionMessage = "La conversion a été interrompue.";
+    try { androidTtsEngine.startConversionForeground(id, book.title); } catch { /* Foreground notification is Android-only; keep the normal conversion path usable. */ }
     try {
-      const extraction = await extractBook(book, { operationId: id, signal: controller.signal, onProgress: (progress, message) => setData((d) => ({ ...d, processing: { ...d.processing, [book.id]: { status: "extracting", progress, method: book.format === "epub" ? "epub" : "pdf-text", chapterCount: 0, message, updatedAt: new Date().toISOString() } } })) });
+      const extraction = await extractBook(book, { operationId: id, signal: controller.signal, onProgress: (progress, message) => { try { androidTtsEngine.updateConversionForeground(id, book.title, Math.round(progress * 0.25), message); } catch {} setData((d) => ({ ...d, processing: { ...d.processing, [book.id]: { status: "extracting", progress, method: book.format === "epub" ? "epub" : "pdf-text", chapterCount: 0, message, updatedAt: new Date().toISOString() } } })); } });
       setData((d) => ({ ...d, chapters: [...d.chapters.filter((chapter) => chapter.bookId !== book.id), ...extraction.chapters], processing: { ...d.processing, [book.id]: extraction.processing } }));
       const readyTask: ConversionTask = { ...task, status: "queued", message: `Texte extrait · ${extraction.chapters.length} chapitre(s). Vérification du moteur vocal local…` };
       setData((d) => ({ ...d, tasks: d.tasks.map((item) => item.id === id ? readyTask : item) }));
       const result = await runConversion({ book, chapters: extraction.chapters, task: readyTask, settings: validateSettings(settings), existingAudio: data.audio, signal: controller.signal,
-        onTask: async (next) => setData((d) => ({ ...d, tasks: d.tasks.map((item) => item.id === id ? next : item) })),
+        onTask: async (next) => { try { androidTtsEngine.updateConversionForeground(id, book.title, Math.round(25 + next.progress * 0.75), next.message); } catch {} setData((d) => ({ ...d, tasks: d.tasks.map((item) => item.id === id ? next : item) })); },
         onAudio: async (audio) => setData((d) => ({ ...d, audio: [audio, ...d.audio.filter((item) => item.id !== audio.id)], selectedAudioId: audio.id })),
       });
+      conversionCompleted = result.status === "completed";
+      conversionMessage = result.message;
       if (extraction.warnings.length) notify("Analyse terminée avec des limites", extraction.warnings.join("\n"));
       else if (result.status === "blocked") notify("Livre prêt · moteur indisponible", `${extraction.chapters.length} chapitre(s) extraits et enregistrés. ${result.message}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : "L’analyse du livre a échoué.";
+      conversionMessage = message;
       setData((d) => ({ ...d, processing: { ...d.processing, [book.id]: { status: "failed", progress: 0, method: book.format === "epub" ? "epub" : "pdf-text", chapterCount: 0, message, updatedAt: new Date().toISOString() } }, tasks: d.tasks.map((item) => item.id === id ? { ...item, status: controller.signal.aborted ? "cancelled" : "failed", message } : item) }));
       notify("Analyse impossible", message);
-    } finally { operations.current.delete(id); }
+    } finally { try { androidTtsEngine.finishConversionForeground(id, book.title, conversionCompleted, conversionMessage); } catch {} operations.current.delete(id); }
   }
   function cancelTask(id: string) {
     operations.current.get(id)?.abort();
@@ -307,7 +391,13 @@ function useAppController() {
     nativeVoices,
     voicePacks,
     voicePackBusy,
+    qwenModelStatus,
+    qwenModelProgress,
     refreshVoices,
+    refreshQwenModel,
+    downloadQwenModel,
+    importCustomVoice,
+    deleteCustomVoice,
     refreshVoicePacks,
     downloadVoicePack,
     deleteVoicePack,
