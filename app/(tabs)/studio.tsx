@@ -78,9 +78,14 @@ export default function StudioScreen() {
   const draft = app.data.settings;
   const bookId =
     params.bookId ?? app.data.selectedBookId ?? app.data.books[0]?.id ?? "";
-  const voiceChoices: { id: string; name: string; language: string; description: string; tag: string }[] = app.nativeVoices.length
-    ? app.nativeVoices.map((voice) => ({ ...voice, description: `${voice.id.startsWith("neural:") ? "Voix neuronale locale" : "Voix Android hors ligne"} · ${voice.language}`, tag: "Installée" }))
+  const customVoiceChoices = app.nativeVoices.filter((voice) => voice.id.startsWith("qwen:"));
+  const installedNarrators = app.nativeVoices.filter((voice) => !voice.id.startsWith("qwen:"));
+  const voiceChoices: { id: string; name: string; language: string; description: string; tag: string }[] = installedNarrators.length
+    ? installedNarrators.map((voice) => ({ ...voice, description: `${voice.id.startsWith("neural:") ? "Voix neuronale locale" : "Voix Android hors ligne"} · ${voice.language}`, tag: "Installée" }))
     : VOICES.map((voice) => ({ ...voice, language: "fr-FR" }));
+  const qwenModelPercent = app.qwenModelStatus.totalBytes > 0
+    ? Math.round(app.qwenModelStatus.downloadedBytes / app.qwenModelStatus.totalBytes * 100)
+    : 0;
   const patch = (key: keyof NarrationSettings, value: string | number) => {
     const next = { ...app.data.settings, [key]: value } as NarrationSettings;
     app.saveSettings(next, false);
@@ -224,6 +229,94 @@ export default function StudioScreen() {
         <Notice text={Platform.OS === "android" ? "Les packs neuronaux seront disponibles dans une build Android personnalisée, après installation du moteur sherpa-onnx." : "Les packs neuronaux sont téléchargeables uniquement depuis l'application Android installée."} />
       )}
       <Notice text={app.nativeVoices.length ? `${app.nativeVoices.length} voix française(s) locale(s) installée(s). Les voix neuronales gardent leur timbre propre et fonctionnent sans réseau après téléchargement.` : Platform.OS === "android" ? "Aucune voix française locale installée. Téléchargez un pack neuronal ou installez les données vocales françaises Android." : "La prévisualisation web ne peut pas télécharger ni utiliser les modèles vocaux Android."} />
+      <SectionLabel right={<Pill label="CLONAGE LOCAL" color={C.mauve} />}>
+        Modèle de voix personnelles
+      </SectionLabel>
+      <Card style={{ padding: 14 }}>
+        <View style={[s.row, { alignItems: "flex-start", marginBottom: 10 }]}>
+          <View style={{ flex: 1 }}>
+            <Txt style={{ fontFamily: F.semi, fontSize: 14 }}>Qwen3-TTS · 0.6B Base</Txt>
+            <Txt style={{ color: C.muted, fontSize: 11, lineHeight: 17, marginTop: 4 }}>
+              Clonage vocal multilingue, dont le français. Téléchargement initial d'environ 884 Mo ; génération et profils ensuite conservés sur le téléphone.
+            </Txt>
+            <Txt style={{ color: C.dim, fontSize: 10, marginTop: 5 }}>
+              {app.qwenModelStatus.installed ? "Modèle installé · utilisable hors connexion" : qwenModelPercent > 0 ? `Téléchargement partiel · ${qwenModelPercent}%` : "Modèle non installé"}
+            </Txt>
+          </View>
+          <Pill label={app.qwenModelStatus.installed ? "Prêt" : "À installer"} color={app.qwenModelStatus.installed ? C.green : C.amber} />
+        </View>
+        {!app.qwenModelStatus.installed ? (
+          <Button
+            label="Télécharger le modèle · 884 Mo"
+            icon="cloud-download-outline"
+            busy={app.voicePackBusy === "qwen-model"}
+            disabled={!!app.voicePackBusy || Platform.OS !== "android"}
+            onPress={() => void app.downloadQwenModel()}
+          />
+        ) : (
+          <Button
+            label="Importer une voix MP3"
+            icon="add-circle-outline"
+            busy={app.voicePackBusy === "qwen-create"}
+            disabled={!!app.voicePackBusy || Platform.OS !== "android"}
+            onPress={() => void app.importCustomVoice()}
+          />
+        )}
+      </Card>
+      <SectionLabel right={<Pill label={String(customVoiceChoices.length)} color={C.mauve} />}>
+        Mes voix personnelles
+      </SectionLabel>
+      {customVoiceChoices.length ? (
+        <View style={{ gap: 9 }}>
+          {customVoiceChoices.map((voice, index) => (
+            <View
+              key={voice.id}
+              style={{
+                padding: 13,
+                borderRadius: 16,
+                borderWidth: 1,
+                borderColor: draft.voiceId === voice.id ? C.purple : C.border,
+                backgroundColor: draft.voiceId === voice.id ? "#271D38" : C.panel,
+              }}
+            >
+              <View style={s.row}>
+                <Pressable
+                  accessibilityRole="radio"
+                  accessibilityLabel={voice.name + ", voix personnelle"}
+                  accessibilityState={{ checked: draft.voiceId === voice.id }}
+                  onPress={() => patch("voiceId", voice.id)}
+                  style={[s.row, { flex: 1 }]}
+                >
+                  <View style={{
+                    width: 40, height: 40, borderRadius: 13,
+                    backgroundColor: ["#493252", "#31344C", "#433044"][index % 3],
+                    alignItems: "center", justifyContent: "center",
+                  }}>
+                    <Icon name="person-circle-outline" color={C.mauve} size={23} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Txt style={{ fontFamily: F.semi, fontSize: 13 }}>{voice.name}</Txt>
+                    <Txt style={{ color: C.muted, fontSize: 10, marginTop: 3 }}>Qwen3 · {voice.language} · hors connexion</Txt>
+                  </View>
+                  {draft.voiceId === voice.id && <Icon name="checkmark-circle" color={C.purple} size={20} />}
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={"Supprimer " + voice.name}
+                  onPress={() => void app.deleteCustomVoice(voice.id)}
+                  disabled={!!app.voicePackBusy}
+                  style={{ padding: 8, opacity: app.voicePackBusy ? 0.45 : 1 }}
+                >
+                  <Icon name="trash-outline" color={C.muted} size={19} />
+                </Pressable>
+              </View>
+            </View>
+          ))}
+        </View>
+      ) : (
+        <Notice text={app.qwenModelStatus.installed ? "Aucune voix personnelle enregistrée. Importe un MP3 clair de 3 à 30 secondes contenant une seule voix." : "Installe d'abord le modèle Qwen3-TTS, puis importe un court échantillon MP3 pour créer ton premier profil vocal."} />
+      )}
+      <Notice text="Importe uniquement ta propre voix ou une voix pour laquelle tu as l'autorisation explicite. Pour un résultat propre, utilise un extrait sans musique, sans bruit et avec une seule personne qui parle." />
       <SectionLabel>Réglages de narration</SectionLabel>
       <Card style={{ paddingBottom: 0 }}>
         <Setting
