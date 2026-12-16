@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import * as Notifications from "expo-notifications";
 import { Modal, ActivityIndicator, Platform, View } from "react-native";
 import {
   useAudioPlayer,
@@ -212,6 +213,19 @@ function useAppController() {
   }
   async function prepare(book: Book, settings: NarrationSettings = data.settings) {
     if (loadFailed || !ready) return;
+    if (Platform.OS === "android") {
+      try {
+        let permission = await Notifications.getPermissionsAsync();
+        if (!permission.granted && permission.canAskAgain) {
+          permission = await Notifications.requestPermissionsAsync();
+        }
+        if (!permission.granted) {
+          notify("Notifications désactivées", "La conversion peut continuer, mais Android n’affichera pas les notifications de progression. Autorisez les notifications de VOXLIVRE dans les réglages du téléphone.");
+        }
+      } catch {
+        notify("Notifications indisponibles", "La conversion reste possible, mais vérifiez l’autorisation des notifications Android.");
+      }
+    }
     const id = `conversion-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
     const task: ConversionTask = { id, bookId: book.id, bookTitle: book.title, status: "running", progress: 0, createdAt: new Date().toISOString(), message: "Extraction locale du texte en cours.", settings: validateSettings(settings), audioIds: [], completedChapterIds: [] };
     const controller = new AbortController();
