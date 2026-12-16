@@ -36,6 +36,9 @@ interface NativeTts {
   synthesizeNeural(options: { operationId: string; text: string; voiceId: string; rate: number; pitch: number }): Promise<NativeAudio>;
   synthesize(options: { operationId: string; text: string; voiceId: string; rate: number; pitch: number }): Promise<NativeAudio>;
   cancel(id: string): Promise<void>;
+  startConversionForeground(taskId: string, title: string): void;
+  updateConversionForeground(taskId: string, title: string, percent: number, message: string): void;
+  stopConversionForeground(taskId: string): void;
   addListener(event: string, listener: (event: { operationId: string; percent: number; message: string; stage?: string }) => void): { remove(): void };
 }
 
@@ -166,6 +169,18 @@ export class AndroidTtsEngine implements TtsEngine {
       listener.remove();
       options?.signal?.removeEventListener('abort', abort);
     }
+  }
+
+  startConversionForeground(taskId: string, title: string) {
+    this.module?.startConversionForeground(taskId, title);
+  }
+
+  updateConversionForeground(taskId: string, title: string, percent: number, message: string) {
+    this.module?.updateConversionForeground(taskId, title, percent, message);
+  }
+
+  stopConversionForeground(taskId: string) {
+    this.module?.stopConversionForeground(taskId);
   }
 
   async cancel(operationId: string) {
