@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -33,6 +34,8 @@ class ConversionForegroundService : Service() {
     private data class TaskState(val title: String, val percent: Int, val message: String)
   }
 
+  private var wakeLock: PowerManager.WakeLock? = null
+
   override fun onCreate() {
     super.onCreate()
     createChannel()
@@ -50,6 +53,7 @@ class ConversionForegroundService : Service() {
           0,
           "Préparation de la conversion locale…"
         )
+        acquireWakeLock()
         showForegroundNotification()
       }
       ACTION_UPDATE -> {
@@ -70,6 +74,7 @@ class ConversionForegroundService : Service() {
             @Suppress("DEPRECATION")
             stopForeground(true)
           }
+          releaseWakeLock()
           stopSelf()
         } else {
           showForegroundNotification()
@@ -77,6 +82,20 @@ class ConversionForegroundService : Service() {
       }
     }
     return START_NOT_STICKY
+  }
+
+  private fun acquireWakeLock() {
+    if (wakeLock?.isHeld == true) return
+    val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+    wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "VOXLIVRE:Conversion").apply {
+      setReferenceCounted(false)
+      acquire(6L * 60L * 60L * 1000L)
+    }
+  }
+
+  private fun releaseWakeLock() {
+    runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+    wakeLock = null
   }
 
   private fun showForegroundNotification() {
@@ -142,6 +161,12 @@ class ConversionForegroundService : Service() {
       setShowBadge(false)
     }
     manager.createNotificationChannel(channel)
+  }
+
+  override fun onDestroy() {
+    releaseWakeLock()
+    activeTasks.clear()
+    super.onDestroy()
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
