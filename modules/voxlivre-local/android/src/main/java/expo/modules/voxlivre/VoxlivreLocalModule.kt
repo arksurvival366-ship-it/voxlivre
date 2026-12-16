@@ -20,6 +20,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -59,13 +60,13 @@ class VoxlivreLocalModule : Module() {
     }
 
     AsyncFunction("downloadQwenModel") { operationId: String, promise: Promise ->
-      executeOperation(operationId, promise) { operation ->
+      executeOperation(operationId, promise, worker = qwenExecutor) { operation ->
         Qwen3Tts.downloadModel(context(), operation)
       }
     }
 
     AsyncFunction("createQwenVoice") { sourceUri: String, name: String, operationId: String, promise: Promise ->
-      executeOperation(operationId, promise) { operation ->
+      executeOperation(operationId, promise, worker = qwenExecutor) { operation ->
         Qwen3Tts.createVoice(context(), sourceUri, name, operation)
       }
     }
@@ -81,7 +82,7 @@ class VoxlivreLocalModule : Module() {
       val id = request["operationId"] as? String ?: UUID.randomUUID().toString()
       val text = request["text"] as? String ?: ""
       val voiceId = request["voiceId"] as? String ?: ""
-      executeOperation(id, promise, retainOutput = true) { operation ->
+      executeOperation(id, promise, retainOutput = true, worker = qwenExecutor) { operation ->
         val output = LocalFiles.newFile(context(), operation, ".wav")
         Qwen3Tts.synthesize(context(), text, voiceId, operation, output)
       }
@@ -330,6 +331,7 @@ class VoxlivreLocalModule : Module() {
     id: String,
     promise: Promise,
     retainOutput: Boolean = false,
+    worker: ExecutorService = executor,
     block: (LocalOperation) -> Map<String, Any>
   ) {
     if (id.isBlank()) {
@@ -337,7 +339,7 @@ class VoxlivreLocalModule : Module() {
       return
     }
     val operation = newOperation(id, promise)
-    executor.execute {
+    worker.execute {
       try {
         val result = block(operation)
         operation.check()
