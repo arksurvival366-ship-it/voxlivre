@@ -329,6 +329,7 @@ export default function StudioScreen() {
           display={draft.rate.toFixed(2).replace(".", ",") + "×"}
           left="Posée"
           right="Rapide"
+          disabled={draft.voiceId.startsWith("neural:") || draft.voiceId.startsWith("qwen:")}
         />
         <Setting
           label="Hauteur de voix"
@@ -340,7 +341,7 @@ export default function StudioScreen() {
           display={draft.pitch.toFixed(2).replace(".", ",")}
           left="Grave"
           right="Aiguë"
-          disabled={draft.voiceId.startsWith("neural:")}
+          disabled={draft.voiceId.startsWith("neural:") || draft.voiceId.startsWith("qwen:")}
         />
         <Setting
           label="Pause entre les phrases"
@@ -411,7 +412,7 @@ export default function StudioScreen() {
           onPress={prepare}
         />
       </View>
-      <Notice text={draft.voiceId.startsWith("neural:") ? "Cette voix neuronale conserve son timbre d'origine : le réglage de hauteur est désactivé. La vitesse reste ajustable." : "Le texte EPUB/PDF est extrait localement. La génération audio nécessite une voix française hors connexion disponible dans la build Android."} />
+      <Notice text={draft.voiceId.startsWith("qwen:") ? "Cette voix personnelle est générée localement par Qwen3. Le débit et la hauteur ne sont pas modifiables dans ce modèle ; les pauses entre phrases restent réglables." : draft.voiceId.startsWith("neural:") ? "Cette voix neuronale conserve son timbre d'origine : le réglage de hauteur est désactivé. La vitesse reste ajustable." : "Le texte EPUB/PDF est extrait localement. La génération audio nécessite une voix française hors connexion disponible dans la build Android."} />
     </Screen>
   );
 }
