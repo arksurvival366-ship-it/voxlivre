@@ -66,11 +66,14 @@ class VoxlivreLocalModule : Module() {
       app.startService(intent)
     }
 
-    Function("stopConversionForeground") { taskId: String ->
+    Function("finishConversionForeground") { taskId: String, title: String, completed: Boolean, message: String ->
       val app = context()
       val intent = Intent(app, ConversionForegroundService::class.java).apply {
         action = ConversionForegroundService.ACTION_STOP
         putExtra(ConversionForegroundService.EXTRA_TASK_ID, taskId)
+        putExtra(ConversionForegroundService.EXTRA_TITLE, title)
+        putExtra(ConversionForegroundService.EXTRA_COMPLETED, completed)
+        putExtra(ConversionForegroundService.EXTRA_MESSAGE, message)
       }
       app.startService(intent)
     }
