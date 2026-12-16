@@ -1,6 +1,7 @@
 package expo.modules.voxlivre
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -41,6 +42,38 @@ class VoxlivreLocalModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VoxlivreLocal")
     Events("onNativeProgress")
+
+    Function("startConversionForeground") { taskId: String, title: String ->
+      val app = context()
+      val intent = Intent(app, ConversionForegroundService::class.java).apply {
+        action = ConversionForegroundService.ACTION_START
+        putExtra(ConversionForegroundService.EXTRA_TASK_ID, taskId)
+        putExtra(ConversionForegroundService.EXTRA_TITLE, title)
+      }
+      if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) app.startForegroundService(intent)
+      else app.startService(intent)
+    }
+
+    Function("updateConversionForeground") { taskId: String, title: String, percent: Int, message: String ->
+      val app = context()
+      val intent = Intent(app, ConversionForegroundService::class.java).apply {
+        action = ConversionForegroundService.ACTION_UPDATE
+        putExtra(ConversionForegroundService.EXTRA_TASK_ID, taskId)
+        putExtra(ConversionForegroundService.EXTRA_TITLE, title)
+        putExtra(ConversionForegroundService.EXTRA_PERCENT, percent)
+        putExtra(ConversionForegroundService.EXTRA_MESSAGE, message)
+      }
+      app.startService(intent)
+    }
+
+    Function("stopConversionForeground") { taskId: String ->
+      val app = context()
+      val intent = Intent(app, ConversionForegroundService::class.java).apply {
+        action = ConversionForegroundService.ACTION_STOP
+        putExtra(ConversionForegroundService.EXTRA_TASK_ID, taskId)
+      }
+      app.startService(intent)
+    }
 
     AsyncFunction("listOfflineVoices") { promise: Promise ->
       ttsExecutor.execute {
