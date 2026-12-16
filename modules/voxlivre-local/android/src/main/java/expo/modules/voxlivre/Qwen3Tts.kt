@@ -90,7 +90,7 @@ internal object Qwen3Tts {
       try {
         connection.connect()
         if (connection.responseCode !in 200..299) {
-          throw LocalFailure("E_QWEN_DOWNLOAD", "Téléchargement du modèle refusé (\${connection.responseCode}).")
+          throw LocalFailure("E_QWEN_DOWNLOAD", "Téléchargement du modèle refusé (${connection.responseCode}).")
         }
         val serverLength = connection.contentLengthLong
         if (serverLength > 0 && serverLength < expectedSize) {
@@ -116,7 +116,7 @@ internal object Qwen3Tts {
                 lastUpdate = now
                 val percent = ((completed + current) * 100L / (TOKENIZER_SIZE + TALKER_SIZE))
                   .toInt().coerceIn(0, 99)
-                operation.progress("downloading", percent, "Téléchargement du modèle \${index + 1}/2 : $name")
+                operation.progress("downloading", percent, "Téléchargement du modèle ${index + 1}/2 : $name")
               }
             }
             output.fd.sync()
@@ -168,7 +168,7 @@ internal object Qwen3Tts {
     operation.progress("reading", 65, "Préparation du profil vocal…")
     val native = ensureLoaded(context)
     operation.check()
-    val id = "voice-\${UUID.randomUUID()}"
+    val id = "voice-${UUID.randomUUID()}"
     val directory = File(voiceDirectory(context), id)
     if (!directory.mkdirs()) throw LocalFailure("E_QWEN_STORAGE", "Impossible de créer le profil vocal.")
     try {
