@@ -18,7 +18,7 @@ interface NativeVoice {
   installed: boolean;
   networkRequired: boolean;
   gender: 'female' | 'male' | 'unknown';
-  engine?: 'android' | 'sherpa-onnx';
+  engine?: 'android' | 'sherpa-onnx' | 'qwen3';
 }
 interface NativeAudio {
   uri: string;
@@ -29,6 +29,12 @@ interface NativeAudio {
 }
 interface NativeTts {
   listOfflineVoices(): Promise<{ voices: NativeVoice[]; engine: string; maxInputLength: number }>;
+  getQwenModelStatus(): Promise<{ installed: boolean; downloadedBytes: number; totalBytes: number; modelName: string }>;
+  listQwenVoices(): Promise<NativeVoice[]>;
+  downloadQwenModel(operationId: string): Promise<{ installed: boolean; downloadedBytes: number; totalBytes: number; modelName: string }>;
+  createQwenVoice(sourceUri: string, name: string, operationId: string): Promise<NativeVoice>;
+  deleteQwenVoice(voiceId: string): Promise<{ id: string; deleted: boolean }>;
+  synthesizeQwen(options: { operationId: string; text: string; voiceId: string }): Promise<NativeAudio>;
   listNeuralVoicePacks(): Promise<NeuralVoicePack[]>;
   listNeuralVoices(): Promise<NativeVoice[]>;
   downloadVoicePack(packId: string): Promise<{ id: string; installed: boolean }>;
@@ -78,7 +84,13 @@ export class AndroidTtsEngine implements TtsEngine {
         const neural = await module.listNeuralVoices();
         voices.push(...neural.filter((voice) => voice.installed && !voice.networkRequired));
       } catch {
-        // A missing/uninstalled neural pack must not hide working Android system voices.
+        // A missing/uninstalled sherpa pack must not hide working Android system voices.
+      }
+      try {
+        const custom = await module.listQwenVoices();
+        voices.push(...custom.filter((voice) => voice.installed && !voice.networkRequired));
+      } catch {
+        // Profiles are optional until the local Qwen model has been installed.
       }
     }
     const unique = [...new Map(voices.map((voice) => [voice.id, voice])).values()];
@@ -103,7 +115,28 @@ export class AndroidTtsEngine implements TtsEngine {
     };
   }
 
+  async getQwenModelStatus() {
+    if (!this.module) return { installed: false, downloadedBytes: 0, totalBytes: 0, modelName: 'Qwen3-TTS 0.6B Base Q4_K_M' };
+    return this.module.getQwenModelStatus();
+  }
+
+  async downloadQwenModel(operationId: string) {
+    if (!this.module) throw new Error('Le moteur Qwen3 nécessite une build Android personnalisée de VOXLIVRE.');
+    return this.module.downloadQwenModel(operationId);
+  }
+
+  async createQwenVoice(sourceUri: string, name: string, operationId: string) {
+    if (!this.module) throw new Error('Les voix personnelles nécessitent une build Android personnalisée de VOXLIVRE.');
+    return this.module.createQwenVoice(sourceUri, name, operationId);
+  }
+
+  async deleteQwenVoice(voiceId: string) {
+    if (!this.module) throw new Error('Les voix personnelles nécessitent une build Android personnalisée de VOXLIVRE.');
+    return this.module.deleteQwenVoice(voiceId);
+  }
+
   async listVoicePacks(): Promise<NeuralVoicePack[]> {
+
     if (!this.module) return [];
     return this.module.listNeuralVoicePacks();
   }
@@ -151,9 +184,15 @@ export class AndroidTtsEngine implements TtsEngine {
         rate: request.settings.rate,
         pitch: request.settings.pitch,
       };
-      const result = voice.id.startsWith('neural:')
-        ? await module.synthesizeNeural(args)
-        : await module.synthesize(args);
+      const result = voice.id.startsWith('qwen:')
+        ? await module.synthesizeQwen({
+            operationId: request.operationId,
+            text: request.text,
+            voiceId: voice.id,
+          })
+        : voice.id.startsWith('neural:')
+          ? await module.synthesizeNeural(args)
+          : await module.synthesize(args);
       if (options?.signal?.aborted) throw new EngineCancelledError(request.operationId);
       if (result.size <= 44 || result.durationMs <= 0) throw new Error('Le moteur n’a pas produit un fichier WAV valide.');
       return {
