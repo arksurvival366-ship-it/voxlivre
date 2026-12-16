@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: voxlivre-android-native-${{ github.head_ref || github.ref }}
+  group: voxlivre-android-native-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
