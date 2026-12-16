@@ -120,9 +120,17 @@ export class AndroidTtsEngine implements TtsEngine {
     return this.module.getQwenModelStatus();
   }
 
-  async downloadQwenModel(operationId: string) {
+  async downloadQwenModel(operationId: string, onProgress?: (percent: number, message: string) => void) {
     if (!this.module) throw new Error('Le moteur Qwen3 nécessite une build Android personnalisée de VOXLIVRE.');
-    return this.module.downloadQwenModel(operationId);
+    const module = this.module;
+    const listener = module.addListener('onNativeProgress', (event) => {
+      if (event.operationId === operationId) onProgress?.(event.percent, event.message);
+    });
+    try {
+      return await module.downloadQwenModel(operationId);
+    } finally {
+      listener.remove();
+    }
   }
 
   async createQwenVoice(sourceUri: string, name: string, operationId: string) {
