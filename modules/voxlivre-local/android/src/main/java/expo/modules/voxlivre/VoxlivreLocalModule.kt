@@ -28,6 +28,7 @@ class VoxlivreLocalModule : Module() {
   // Android TextToSpeech is stateful; serialize voice/rate/pitch changes and utterances.
   private val ttsExecutor = Executors.newSingleThreadExecutor()
   private val neuralExecutor = Executors.newSingleThreadExecutor()
+  private val qwenExecutor = Executors.newSingleThreadExecutor()
   private val neuralTts = ConcurrentHashMap<String, OfflineTts>()
   private val main = Handler(Looper.getMainLooper())
   private val destroyed = AtomicBoolean(false)
@@ -42,6 +43,49 @@ class VoxlivreLocalModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VoxlivreLocal")
     Events("onNativeProgress")
+
+    AsyncFunction("getQwenModelStatus") { promise: Promise ->
+      executor.execute {
+        try { promise.resolve(Qwen3Tts.modelStatus(context())) }
+        catch (error: Throwable) { promise.reject("E_QWEN_STATUS", error.message ?: "État du modèle Qwen indisponible.", error) }
+      }
+    }
+
+    AsyncFunction("listQwenVoices") { promise: Promise ->
+      executor.execute {
+        try { promise.resolve(Qwen3Tts.listVoices(context())) }
+        catch (error: Throwable) { promise.reject("E_QWEN_VOICE_LIST", error.message ?: "Voix personnelles indisponibles.", error) }
+      }
+    }
+
+    AsyncFunction("downloadQwenModel") { operationId: String, promise: Promise ->
+      executeOperation(operationId, promise) { operation ->
+        Qwen3Tts.downloadModel(context(), operation)
+      }
+    }
+
+    AsyncFunction("createQwenVoice") { sourceUri: String, name: String, operationId: String, promise: Promise ->
+      executeOperation(operationId, promise) { operation ->
+        Qwen3Tts.createVoice(context(), sourceUri, name, operation)
+      }
+    }
+
+    AsyncFunction("deleteQwenVoice") { voiceId: String, promise: Promise ->
+      executor.execute {
+        try { promise.resolve(Qwen3Tts.deleteVoice(context(), voiceId)) }
+        catch (error: Throwable) { promise.reject((error as? LocalFailure)?.errorCode ?: "E_QWEN_DELETE", error.message ?: "Suppression de la voix impossible.", error) }
+      }
+    }
+
+    AsyncFunction("synthesizeQwen") { request: Map<String, Any>, promise: Promise ->
+      val id = request["operationId"] as? String ?: UUID.randomUUID().toString()
+      val text = request["text"] as? String ?: ""
+      val voiceId = request["voiceId"] as? String ?: ""
+      executeOperation(id, promise, retainOutput = true) { operation ->
+        val output = LocalFiles.newFile(context(), operation, ".wav")
+        Qwen3Tts.synthesize(context(), text, voiceId, operation, output)
+      }
+    }
 
     Function("startConversionForeground") { taskId: String, title: String ->
       val app = context()
@@ -276,6 +320,8 @@ class VoxlivreLocalModule : Module() {
       neuralTts.clear()
       ttsExecutor.shutdownNow()
       neuralExecutor.shutdownNow()
+      qwenExecutor.shutdownNow()
+      Qwen3Tts.close()
       executor.shutdownNow()
     }
   }
