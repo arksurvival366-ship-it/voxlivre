@@ -61,6 +61,39 @@ export async function pickBook(): Promise<Book | null> {
     ...local,
   };
 }
+export interface VoiceSampleAsset {
+  uri: string;
+  title: string;
+  fileName: string;
+  size: number;
+}
+
+export async function pickVoiceSample(): Promise<VoiceSampleAsset | null> {
+  const result = await DocumentPicker.getDocumentAsync({
+    type: Platform.OS === "web" ? ["audio/mpeg", ".mp3"] : ["audio/mpeg", "audio/*"],
+    copyToCacheDirectory: true,
+    multiple: false,
+    base64: false,
+  });
+  if (result.canceled) return null;
+  const asset = result.assets[0];
+  if (!/\.mp3$/i.test(asset.name)) {
+    throw new Error("Choisissez un échantillon MP3. Il doit durer entre 3 et 30 secondes.");
+  }
+  const size = sizeOf(asset);
+  if (size <= 0 || size > 250 * 1024 * 1024) {
+    throw new Error("Le MP3 doit contenir des données et ne pas dépasser 250 Mo.");
+  }
+  const key = `voice-sample-${id()}`;
+  const local = await preserve(asset, key);
+  return {
+    uri: local.uri,
+    title: titleFromFile(asset.name),
+    fileName: asset.name,
+    size,
+  };
+}
+
 export async function pickAudio(): Promise<AudioAsset | null> {
   const result = await DocumentPicker.getDocumentAsync({
     type:
