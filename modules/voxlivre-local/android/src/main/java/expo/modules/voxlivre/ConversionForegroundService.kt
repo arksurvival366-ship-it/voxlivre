@@ -27,6 +27,7 @@ class ConversionForegroundService : Service() {
     const val EXTRA_TITLE = "task_title"
     const val EXTRA_PERCENT = "task_percent"
     const val EXTRA_MESSAGE = "task_message"
+    const val EXTRA_COMPLETED = "task_completed"
     private const val CHANNEL_ID = "voxlivre_conversions"
     private const val NOTIFICATION_ID = 4817
     private val activeTasks = ConcurrentHashMap<String, TaskState>()
@@ -66,7 +67,16 @@ class ConversionForegroundService : Service() {
         if (activeTasks.isNotEmpty()) showForegroundNotification()
       }
       ACTION_STOP -> {
-        activeTasks.remove(taskId)
+        val finished = activeTasks.remove(taskId)
+        val completed = intent.getBooleanExtra(EXTRA_COMPLETED, false)
+        val message = intent.getStringExtra(EXTRA_MESSAGE)
+          ?: if (completed) "Votre livre audio est prêt." else "La conversion a été interrompue."
+        if (finished != null) postCompletionNotification(
+          finished.title,
+          completed,
+          message,
+          taskId
+        )
         if (activeTasks.isEmpty()) {
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -147,6 +157,25 @@ class ConversionForegroundService : Service() {
       startForeground(NOTIFICATION_ID, notification)
     }
     manager.notify(NOTIFICATION_ID, notification)
+  }
+
+  private fun postCompletionNotification(title: String, completed: Boolean, message: String, taskId: String) {
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      Notification.Builder(this, CHANNEL_ID)
+    } else {
+      @Suppress("DEPRECATION")
+      Notification.Builder(this)
+    }
+    val notification = builder
+      .setSmallIcon(if (completed) android.R.drawable.stat_sys_download_done else android.R.drawable.ic_dialog_info)
+      .setContentTitle(if (completed) "Livre audio terminé · $title" else "Conversion arrêtée · $title")
+      .setContentText(message)
+      .setStyle(Notification.BigTextStyle().bigText(message))
+      .setAutoCancel(true)
+      .setOnlyAlertOnce(true)
+      .build()
+    val notificationId = NOTIFICATION_ID + 1 + (taskId.hashCode().toLong().and(0x7fffffffL) % 10000L).toInt()
+    (getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(notificationId, notification)
   }
 
   private fun createChannel() {
