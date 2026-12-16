@@ -81,8 +81,8 @@ export async function pickVoiceSample(): Promise<VoiceSampleAsset | null> {
     throw new Error("Choisissez un échantillon MP3. Il doit durer entre 3 et 30 secondes.");
   }
   const size = sizeOf(asset);
-  if (size <= 0 || size > 250 * 1024 * 1024) {
-    throw new Error("Le MP3 doit contenir des données et ne pas dépasser 250 Mo.");
+  if (size <= 0 || size > 10 * 1024 * 1024) {
+    throw new Error("Le MP3 doit contenir des données et ne pas dépasser 10 Mo. Un échantillon de 3 à 30 secondes suffit.");
   }
   return {
     // DocumentPicker copies this sample to its temporary cache; the native
