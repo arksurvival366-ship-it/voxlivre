@@ -38,7 +38,7 @@ interface NativeTts {
   cancel(id: string): Promise<void>;
   startConversionForeground(taskId: string, title: string): void;
   updateConversionForeground(taskId: string, title: string, percent: number, message: string): void;
-  stopConversionForeground(taskId: string): void;
+  finishConversionForeground(taskId: string, title: string, completed: boolean, message: string): void;
   addListener(event: string, listener: (event: { operationId: string; percent: number; message: string; stage?: string }) => void): { remove(): void };
 }
 
@@ -179,8 +179,8 @@ export class AndroidTtsEngine implements TtsEngine {
     this.module?.updateConversionForeground(taskId, title, percent, message);
   }
 
-  stopConversionForeground(taskId: string) {
-    this.module?.stopConversionForeground(taskId);
+  finishConversionForeground(taskId: string, title: string, completed: boolean, message: string) {
+    this.module?.finishConversionForeground(taskId, title, completed, message);
   }
 
   async cancel(operationId: string) {
