@@ -220,7 +220,7 @@ internal object Qwen3Tts {
     operation: LocalOperation
   ): File {
     val frameCountLong = dataBytes / (channels * 2L)
-    if (frameCountLong !in 1..5_760_000L) {
+    if (frameCountLong !in 1L..5_760_000L) {
       throw LocalFailure("E_QWEN_REFERENCE_SIZE", "L'échantillon audio est trop volumineux pour créer un profil.")
     }
     val frameCount = frameCountLong.toInt()
