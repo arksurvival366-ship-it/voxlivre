@@ -16,7 +16,7 @@ import { INITIAL_DATA } from "../domain/models";
 import { validateSettings } from "../domain/library";
 import type { ConversionTask } from "../domain/models";
 import { repository } from "../services/repository";
-import { pickAudio, pickBook, exportAudio } from "../services/files";
+import { pickAudio, pickBook, pickVoiceSample, exportAudio } from "../services/files";
 import { extractBook } from "../services/book-extraction";
 import { runConversion } from "../services/conversion";
 import { createAudioExports, createZip } from "../services/audio-exports";
@@ -32,6 +32,7 @@ function useAppController() {
   const [nativeVoices, setNativeVoices] = useState<{ id: string; name: string; language: string }[]>([]);
   const [voicePacks, setVoicePacks] = useState<NeuralVoicePack[]>([]);
   const [voicePackBusy, setVoicePackBusy] = useState<string | null>(null);
+  const [qwenModelStatus, setQwenModelStatus] = useState({ installed: false, downloadedBytes: 0, totalBytes: 883879808, modelName: "Qwen3-TTS 0.6B Base Q4_K_M" });
   const [feedback, setFeedback] = useState<{
     title: string;
     message: string;
@@ -55,6 +56,63 @@ function useAppController() {
     const packs = await androidTtsEngine.listVoicePacks();
     setVoicePacks(packs);
     return packs;
+  }
+  async function refreshQwenModel() {
+    const status = await androidTtsEngine.getQwenModelStatus();
+    setQwenModelStatus(status);
+    return status;
+  }
+  async function downloadQwenModel() {
+    if (voicePackBusy) return;
+    setVoicePackBusy("qwen-model");
+    try {
+      const operationId = `qwen-model-${Date.now().toString(36)}`;
+      const status = await androidTtsEngine.downloadQwenModel(operationId);
+      setQwenModelStatus(status);
+      await refreshVoices();
+      notify("Modèle vocal installé", "Qwen3-TTS est installé. Tu peux maintenant créer des voix personnelles et les utiliser hors connexion.");
+    } catch (error) {
+      notify("Téléchargement impossible", error instanceof Error ? error.message : "Le modèle Qwen3-TTS n'a pas pu être téléchargé.");
+    } finally {
+      setVoicePackBusy(null);
+    }
+  }
+  async function importCustomVoice() {
+    if (voicePackBusy) return;
+    if (!qwenModelStatus.installed) {
+      notify("Modèle nécessaire", "Télécharge d'abord le modèle Qwen3-TTS pour créer une voix personnelle.");
+      return;
+    }
+    try {
+      const sample = await pickVoiceSample();
+      if (!sample) return;
+      setVoicePackBusy("qwen-create");
+      const operationId = `qwen-voice-${Date.now().toString(36)}`;
+      await androidTtsEngine.createQwenVoice(sample.uri, sample.title, operationId);
+      await refreshVoices();
+      notify("Voix personnelle créée", `« ${sample.title} » est prête. L'échantillon et son profil sont conservés localement.`);
+    } catch (error) {
+      notify("Import de voix impossible", error instanceof Error ? error.message : "Le MP3 n'a pas pu être transformé en profil vocal.");
+    } finally {
+      setVoicePackBusy(null);
+    }
+  }
+  async function deleteCustomVoice(voiceId: string) {
+    if (voicePackBusy) return;
+    setVoicePackBusy(voiceId);
+    try {
+      await androidTtsEngine.deleteQwenVoice(voiceId);
+      await refreshVoices();
+      if (data.settings.voiceId === voiceId) {
+        const remaining = nativeVoices.find((voice) => voice.id !== voiceId);
+        saveSettings({ ...data.settings, voiceId: remaining?.id ?? "celeste" }, false);
+      }
+      notify("Voix supprimée", "Le profil vocal et ses fichiers ont été supprimés du stockage local.");
+    } catch (error) {
+      notify("Suppression impossible", error instanceof Error ? error.message : "Le profil vocal n'a pas pu être supprimé.");
+    } finally {
+      setVoicePackBusy(null);
+    }
   }
   async function downloadVoicePack(packId: string) {
     if (voicePackBusy) return;
@@ -104,6 +162,7 @@ function useAppController() {
     if (!ready) return;
     void refreshVoices().catch(() => setNativeVoices([]));
     void refreshVoicePacks().catch(() => setVoicePacks([]));
+    void refreshQwenModel().catch(() => setQwenModelStatus((status) => ({ ...status, installed: false })));
   }, [ready]);
   useEffect(() => {
     if (!ready || loadFailed) return;
@@ -327,7 +386,12 @@ function useAppController() {
     nativeVoices,
     voicePacks,
     voicePackBusy,
+    qwenModelStatus,
     refreshVoices,
+    refreshQwenModel,
+    downloadQwenModel,
+    importCustomVoice,
+    deleteCustomVoice,
     refreshVoicePacks,
     downloadVoicePack,
     deleteVoicePack,
