@@ -78,7 +78,7 @@ internal object Qwen3Tts {
         completed += expectedSize
         return@forEachIndexed
       }
-      val temporary = File(directory, "$name.download")
+      val temporary = operation.track(File(directory, "$name.download"))
       temporary.delete()
       val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         instanceFollowRedirects = true
