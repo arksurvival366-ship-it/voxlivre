@@ -84,10 +84,10 @@ export async function pickVoiceSample(): Promise<VoiceSampleAsset | null> {
   if (size <= 0 || size > 250 * 1024 * 1024) {
     throw new Error("Le MP3 doit contenir des données et ne pas dépasser 250 Mo.");
   }
-  const key = `voice-sample-${id()}`;
-  const local = await preserve(asset, key);
   return {
-    uri: local.uri,
+    // DocumentPicker copies this sample to its temporary cache; the native
+    // voice-profile manager keeps only its normalized reference WAV and embedding.
+    uri: asset.uri,
     title: titleFromFile(asset.name),
     fileName: asset.name,
     size,
