@@ -1,0 +1,3 @@
+[submodule "modules/voxlivre-local/android/src/main/cpp/qwen3-tts.cpp"]
+	path = modules/voxlivre-local/android/src/main/cpp/qwen3-tts.cpp
+	url = https://github.com/Danmoreng/qwen3-tts.cpp.git

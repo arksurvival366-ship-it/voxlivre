@@ -1,4 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+
+  <application>
+    <service
+      android:name="expo.modules.voxlivre.ConversionForegroundService"
+      android:exported="false"
+      android:stopWithTask="false"
+      android:foregroundServiceType="dataSync|mediaProcessing" />
+  </application>
+
   <queries>
     <intent>
       <action android:name="android.intent.action.TTS_SERVICE" />
