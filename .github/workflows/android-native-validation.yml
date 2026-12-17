@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [feature/background-conversion-and-custom-voices]
+    branches: [feature/background-conversion-and-custom-voices, feature/voxlivresv2]
   workflow_dispatch:
 
 permissions:
